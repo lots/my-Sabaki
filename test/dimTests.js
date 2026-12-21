@@ -95,9 +95,12 @@ describe('dim', () => {
   })
 
   it('maps colours to distinct paint values and back', () => {
+    // Paint values are 1 (no colour) then 2..7 in LINE_COLORS order:
+    // black=2, white=3, red=4, yellow=5, blue=6, green=7.
     assert.strictEqual(dimPaintValue(null), DIM_PAINT_DEFAULT)
-    assert.strictEqual(dimPaintValue('red'), 5)
-    assert.strictEqual(dimPaintColorName(5), 'red')
+    assert.strictEqual(dimPaintValue('black'), 2)
+    assert.strictEqual(dimPaintValue('red'), 4)
+    assert.strictEqual(dimPaintColorName(4), 'red')
     assert.strictEqual(dimPaintColorName(DIM_PAINT_DEFAULT), null)
     assert.strictEqual(dimPaintColorName(-1), null)
     assert.strictEqual(dimPaintColorName(99), null)

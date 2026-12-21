@@ -79,6 +79,7 @@ export default class LeftSidebar extends Component {
       blackEngineSyncerId,
       whiteEngineSyncerId,
       engineGameOngoing,
+      aiMatch,
       showLeftSidebar,
       consoleLog,
     },
@@ -103,6 +104,7 @@ export default class LeftSidebar extends Component {
           whiteEngineSyncerId,
           selectedEngineSyncerId,
           engineGameOngoing,
+          aiMatch,
 
           onEngineSelect: this.handleEngineSelect,
         }),

@@ -1,7 +1,7 @@
 {
   "name": "sabaki",
   "productName": "my-Sabaki",
-  "version": "0.60.2",
+  "version": "0.61.0",
   "description": "Personal study fork of Sabaki. Unstable; use https://github.com/SabakiHQ/Sabaki instead.",
   "author": "Yichuan Shen <shen.yichuan@gmail.com>",
   "homepage": "http://sabaki.yichuanshen.de",
@@ -92,6 +92,16 @@
       "!ci${/*}",
       "!src/{components,modules}${/*}",
       "!engines",
+      "!e2e${/*}",
+      "!scripts${/*}",
+      "!test-results${/*}",
+      "!playwright-report${/*}",
+      "!web-portable${/*}",
+      "!dev-data${/*}",
+      "!.eb-cache${/*}",
+      "!.electron-cache${/*}",
+      "!.npm-cache${/*}",
+      "!.tmp-*${/*}",
       "!node_modules",
       "node_modules/@primer/octicons/build/svg/*",
       "node_modules/@sabaki/deadstones/wasm/*",
@@ -172,6 +182,8 @@
     "demo:markup": "tsx scripts/markup-demo/extract.mjs && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/markup-demo/render.ps1",
     "test:e2e": "webpack --mode development && (command -v xvfb-run >/dev/null 2>&1 && xvfb-run npx playwright test || npx playwright test)",
     "test:e2e:smoke": "webpack --mode development && (command -v xvfb-run >/dev/null 2>&1 && xvfb-run npx playwright test --project=smoke || npx playwright test --project=smoke)",
-    "test:e2e:headed": "webpack --mode development && npx playwright test"
+    "test:e2e:headed": "webpack --mode development && npx playwright test",
+    "test:aimatch": "webpack --mode development && npx playwright test --project=aimatch --no-deps",
+    "test:aimatch:smoke": "webpack --mode development && node scripts/aimatch-smoke.cjs"
   }
 }

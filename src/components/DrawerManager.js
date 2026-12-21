@@ -8,6 +8,7 @@ import PreferencesDrawer from './drawers/PreferencesDrawer.js'
 import GameChooserDrawer from './drawers/GameChooserDrawer.js'
 import CleanMarkupDrawer from './drawers/CleanMarkupDrawer.js'
 import AdvancedPropertiesDrawer from './drawers/AdvancedPropertiesDrawer.js'
+import AiMatchDrawer from './drawers/AiMatchDrawer.js'
 
 export default class DrawerManager extends Component {
   constructor() {
@@ -79,6 +80,8 @@ export default class DrawerManager extends Component {
     engines,
     graphGridSize,
     preferencesTab,
+    aiMatch,
+    aiMatchSetup,
   }) {
     return h(
       'section',
@@ -131,6 +134,13 @@ export default class DrawerManager extends Component {
         handicap: +getRootProperty(gameTree, 'HA', 0),
 
         onSubmitButtonClick: this.handleScoreSubmit,
+      }),
+
+      h(AiMatchDrawer, {
+        show: openDrawer === 'aimatch',
+        aiMatch,
+        aiMatchSetup,
+        engines,
       }),
     )
   }

@@ -1,5 +1,5 @@
-my-Sabaki 0.60.2 — USB / portable build
-my-Sabaki 0.60.2 — U 盘 / 便携版
+﻿my-Sabaki 0.61.0 — USB / portable build
+my-Sabaki 0.61.0 — U 盘 / 便携版
 =====================================
 
 Study fork of Sabaki. Unstable, unsupported.
@@ -31,12 +31,21 @@ What is in this fork / 本分支的改动
 - Right-click erases the segment you point at, or the topmost dimmed rectangle
 - Open/Save dialogs remember the last folder
 - Scoring follows the record's RU rules; Play > Scoring Method overrides
+- AI vs. AI match mode: Engines > AI vs. AI Match... (F5) -- pick two GTP
+  engines, board size, komi, rules and per-move time, then Start / Pause /
+  Resume / Stop. Engines are not bundled: register them under
+  File > Preferences > Engines in this portable copy (the list is saved in
+  data\settings.json). Finished games get a standard SGF result (RE).
 
 - 彩色线与箭头（SGF：AR[dd:pq:red]）
 - 遮罩工具：把矩形区域变暗（SGF DD，颜色存于 SBKDD）
 - 右键删除所指线段，或最上层的遮罩矩形
 - 「打开 / 另存为」记住上次所在目录
 - 计分方式依棋谱 RU 规则；可在「对局 → 计分方式」中覆盖
+- AI 对 AI 对局模式：「引擎 → AI 对 AI 对局…」（F5）：选择两个 GTP 引擎、
+  棋盘大小、贴目、规则与每步用时，然后 开始 / 暂停 / 继续 / 停止。引擎本身
+  不随包附带，请在本便携版的「文件 → 偏好设置 → 引擎」中添加（列表保存在
+  data\settings.json）。下完的棋会写入标准 SGF 结果（RE）。
 
 If the window does not appear / 如果窗口没有出现
 ------------------------------------------------

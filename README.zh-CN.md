@@ -15,7 +15,7 @@
 >
 > ### 本分支新增的功能
 >
-> 注释工具，外加两项易用性修正：
+> 注释工具、AI 对 AI 对局模式，以及若干易用性修正：
 >
 > - **彩色线与箭头** —— 选用「线」或「箭头」工具时提供六色调色板，颜色以可选的第三个
 >   SGF 字段保存（`AR[dd:pq:red]`）。
@@ -27,8 +27,15 @@
 > - **计分方式依棋谱规则而定** —— 带有 `RU[Chinese]` 的棋谱以「数子（Area）」开局，
 >   `RU[Japanese]` 则以「数目（Territory）」开局。可在「对局 → 计分方式」
 >   （`Ctrl+Alt+A` / `Ctrl+Alt+T`）或计分面板中覆盖；没有可用 `RU` 的棋谱沿用上次的选择。
+> - **AI 对 AI 对局模式** —— 专用的设置与控制面板，在普通棋盘上让两个 GTP 引擎对弈
+>   （选择引擎、棋盘大小、贴目、规则、双方用时/访问量，支持暂停/继续/停止、自动数子与
+>   标准 SGF 元数据）。
+> - **U 盘便携版** —— `web-portable/` 文件夹把设置与缓存保存在 exe 旁边
+>   （`portable.marker`），可用 `npm run dist:web-portable` 重新生成。
 >
 > 其余部分均为上游 Sabaki，意图上未作改动。
+
+**本分支发行版：** [Windows 安装包与便携压缩包](https://github.com/lots/my-Sabaki/releases) · [更新日志](CHANGELOG.md)
 
 [![下载最新发行版](https://img.shields.io/github/downloads/SabakiHQ/Sabaki/latest/total?label=download)](https://github.com/SabakiHQ/Sabaki/releases)
 [![CI](https://github.com/SabakiHQ/Sabaki/workflows/CI/badge.svg?branch=master&event=push)](https://github.com/SabakiHQ/Sabaki/actions)
@@ -50,6 +57,41 @@
   区域 —— 只是用它自己的颜色。底部两个矩形没有 `SBKDD` 条目，使用主题默认的遮罩色。
 - **共存。** 未着色的线与箭头本来就在示例文件中；同一节点内，彩色与未着色标记可以自由
   混用。
+
+## AI 对 AI 对局
+
+my-Sabaki 提供专门的 AI 对 AI 模式，复用现有棋盘与 GTP 引擎层；不需要 MultiGo，
+也不是独立应用。
+
+打开 **引擎 → AI 对 AI 对局…**（`F5`），或点击「引擎」侧栏（`Ctrl+Shift+B` 显示）
+里的闪电按钮。在面板中：
+
+- 从 *偏好设置 → 引擎* 已配置的引擎里选择**黑方**与**白方**（同一引擎选两次即由
+  一个进程同时执黑执白）；
+- 选择 **9×9 / 13×13 / 19×19**、**贴目**与**规则**（Chinese / Japanese / AGA /
+  New Zealand）；
+- 可分别设置双方的**每步用时**（`time_settings 0 N 1`，不支持时尝试
+  `time_per_move`；留空用引擎默认）与 KataGo 的**访问次数上限**
+  （`kata-set-param maxVisits N`）。引擎不支持时会保留默认值，并在面板中提示；
+- 设置单步**看门狗**超时（覆盖 prepare → sync → genmove），然后点击**开始对局**。
+  会新建一局棋谱并写入标准 SGF 元数据 `SZ`、`KM`、`RU`、`PB`、`PW`、`GC`、`EV`、
+  `GN`、`DT`。
+
+对局进行期间棋盘处于锁定状态：落子、编辑、翻页、撤销/重做与打开文件都会被拒绝。
+**暂停**会中断引擎并丢弃迟到的应答；**继续**会重新同步并再次向轮到的一方要棋；
+**停止**结束对局且不记录结果；**新对局**回到设置表单。底部状态栏也会显示实时状态与
+暂停/继续、停止、设置按钮。
+
+结束方式：双方连续虚着（pass）后，程序向引擎查询 `final_score`（优先采用接受所选
+规则的引擎），若没有可用的分数，则退回内置的蒙特卡洛死子估计 + 数子/数目计分，并在
+注释里标明这是估算。`resign` 写入 `RE[W+Resign]`（或 `B+Resign`）。超时、崩溃或非法
+着法会先同步并重试一次（若引擎无法结束正在进行的搜索则重启进程），仍失败则以
+`+Time` / `+Forfeit` 判负。结果、规则、贴目与可读的对局摘要全部使用标准 FF[4] 属性
+（`RE`、`RU`、`KM`、`PB`、`PW`、`GC`，并在最后一手节点写 `C` 注释），因此保存的
+SGF 在 my-Sabaki 及其他 SGF 软件中都能正常打开。
+
+旧的 `startEngineGame()` 接口（以及旧版侧栏按钮）现在走同一个控制器：从当前局面
+继续，使用已经指派给黑白双方的引擎。
 
 ## 功能特性
 
@@ -84,8 +126,21 @@
 
 ## 构建与测试
 
-参见文档中的
+上游说明见
 [构建与测试](https://github.com/SabakiHQ/Sabaki/blob/master/docs/guides/building-tests.md)。
+本分支常用命令：
+
+```sh
+npm run bundle               # `npm start` 使用的生产包
+npm start                    # 从源码启动 my-Sabaki
+npm test                     # mocha 单元测试（含 test/aiMatchTests.js）
+npm run test:aimatch         # Playwright 端到端测试（确定性脚本引擎）
+npm run test:aimatch:smoke   # 真实 9×9 冒烟：Fuego/Pachi（如有 GNU Go 也会探测）
+```
+
+真实冒烟会通过设置界面完整下一盘 9×9（验证虚着终局、分数与 SGF 保存/重开），然后
+再开一局并在引擎思考时停止。它不需要 KataGo，且不属于 `npm test` 或默认端到端测试。
+保存的 SGF 位于 `test-results/aimatch-smoke/`，可手动用 MultiGo 等其他软件打开检查。
 
 ## 许可证
 

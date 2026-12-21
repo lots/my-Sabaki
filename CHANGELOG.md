@@ -2,6 +2,87 @@
 
 All notable changes to this project will be documented in this file.
 
+## [my-Sabaki v0.61.0][v0.61.0] (2026-12-21)
+
+First combined release of the fork. It collects everything added since it
+branched from Sabaki v0.60.2 — the earlier fork-only changes are listed here
+for the first time — on top of the new AI-vs-AI match mode.
+
+### Added
+
+#### AI vs. AI match mode
+
+- **AI vs. AI match mode.** A dedicated setup/control panel
+  (**Engines → AI vs. AI Match…**, `F5`, or the Engines-sidebar button) where
+  two configured GTP engines can play on the normal board: choose Black/White
+  engines, 9×9/13×13/19×19, komi, rules (Chinese, Japanese, AGA, New Zealand)
+  and optional per-side time per move and KataGo visit limit. Start, Pause,
+  Resume, Stop and New match are available from the panel, the bottom bar and
+  `sabaki.*AiMatch*` methods.
+- A pure match controller (`src/modules/aimatch.js`) with strict alternation,
+  at-most-once move commits, pause/stop while an engine is generating (the
+  late answer is discarded), timeout / crash / illegal-move recovery (one
+  retry, engine restart if needed, then forfeit), and clean endings: resign,
+  two passes with final scoring (`final_score` from the engines, in-app
+  fallback), stop without result. The Sabaki-side adapter
+  (`src/modules/aimatchhost.js`) writes standard SGF metadata (`RE`, `RU`,
+  `KM`, `SZ`, `PB`, `PW`, `GC`, final-node `C`) with no private properties.
+- While a match is live the game tree is locked against user edits, navigation
+  and file loading; `startEngineGame()` now delegates to the same controller.
+- Tests: `test/aiMatchTests.js` (24 controller/helper unit tests),
+  `e2e/aimatch.spec.js` (Playwright/Electron with deterministic script
+  engines) and `scripts/aimatch-smoke.cjs` (real 9×9 Fuego/Pachi smoke via
+  `npm run test:aimatch:smoke`).
+
+#### Annotation, scoring and portability
+
+- **Coloured lines and arrows.** A six-colour palette (black, white, red,
+  yellow, blue, green) while the Line or Arrow tool is active. FF[4] has no
+  colour for `AR`/`LN`, so it is appended as an optional third field:
+  `AR[dd:pq:red]`. Marks left on the theme colour keep the standard
+  `AR[dd:pq]` form.
+- **Dim tool (SGF `DD`).** Drag out a rectangle to grey an area out. Uses the
+  standard inherited `DD` property (`DD[aa:bb]`, `DD[]` clears it); tints live
+  in the private `SBKDD` companion (`SBKDD[red:aa:bb]`), so other viewers still
+  dim the right region. Overlapping rectangles resolve newest-on-top.
+- **Per-mark erasing.** Right-click removes the segment you point at (chosen
+  from the click position inside the cell when several meet at a vertex), or
+  the topmost dimmed rectangle.
+- **Scoring method from the record's rules.** Entering scoring or estimate mode
+  resolves the method from the game's `RU` property (Chinese/AGA/NZ/Ing/GOE/
+  Tromp-Taylor → area, Japanese/Korean → territory), falling back to the last
+  method picked. Override in the Score drawer or **Play → Scoring Method**
+  (`Ctrl+Alt+A` area, `Ctrl+Alt+T` territory).
+- **File dialogs remember their folder.** Open and Save start where the last
+  one left off (`app.last_directory`), including after drag-and-drop or
+  command-line opens.
+- **Portable mode and the `web-portable/` USB folder.** A `portable.marker`
+  next to the executable keeps settings, themes and Electron's caches in
+  `data/` beside it instead of `%APPDATA%`. `npm run dist:web-portable`
+  assembles the folder from a packaged build.
+- Documentation: bilingual README (English / 简体中文), a rendered figure of
+  the colour/dimming features, `test/ff4ExampleTests.js` against the SGF FF[4]
+  conformance example, and the `scripts/markup-demo` figure generator.
+
+### Changed
+
+- The e2e Electron fixture now always launches with `--no-sandbox`, removes an
+  inherited `ELECTRON_RUN_AS_NODE` from the app's environment and keeps its
+  temporary profiles under `test-results/` so the tests also start in
+  confined shells.
+- The packaged app no longer ships development folders (`e2e/`, `scripts/`,
+  `test-results/`, `dev-data/`, the local npm/Electron caches, or a previous
+  `web-portable/` folder) inside `app.asar`; the refreshed `web-portable/`
+  build is ~367 MB again instead of >1 GB. `README-portable.txt` now mentions
+  the AI-vs-AI mode.
+- The renderer and main process are vendored around two Shudan components
+  (`src/vendor/shudanLine.js`, `shudanVertex.js`) swapped in at build time to
+  allow per-mark colours; `@sabaki-app` resolves back into `src/` for them.
+- The application is rebranded `my-Sabaki` (`productName`, `appId`
+  `io.github.lots.mysabaki`, artefact names, window title, copyright line);
+  settings live in `%APPDATA%\my-Sabaki` and the updater checks
+  `lots/my-Sabaki` rather than offering upstream releases.
+
 ## [Sabaki v0.60.2][v0.60.2] (2026-07-09)
 
 A bugfix and stability release on top of v0.60.0, plus an experimental Linux
@@ -1181,6 +1262,7 @@ contributed while things were quiet.
 First release
 
 [unreleased]: https://github.com/SabakiHQ/Sabaki/compare/v0.51.0...master
+[v0.61.0]: https://github.com/lots/my-Sabaki/releases/tag/v0.61.0
 [v0.60.2]: https://github.com/SabakiHQ/Sabaki/compare/v0.60.0...v0.60.2
 [v0.60.0]: https://github.com/SabakiHQ/Sabaki/compare/v0.52.2...v0.60.0
 [v0.51.0]: https://github.com/SabakiHQ/Sabaki/compare/v0.50.1...v0.51.0

@@ -1,12 +1,23 @@
 const {test: base, _electron: electron} = require('@playwright/test')
 const path = require('path')
 const fs = require('fs')
-const os = require('os')
 
 const test = base.extend({
   electronApp: async ({}, use) => {
-    // Create isolated temp directory for settings
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sabaki-e2e-'))
+    // Create an isolated profile directory for settings. It lives under the
+    // repository's test-results folder rather than the OS temp directory:
+    // confined/packaged test runners sometimes deny writes to %TEMP% even
+    // though the workspace is writable, and Electron's main process would
+    // stop with EPERM before opening a window.
+    const profilesRoot = path.resolve(
+      __dirname,
+      '..',
+      '..',
+      'test-results',
+      'e2e-profiles',
+    )
+    fs.mkdirSync(profilesRoot, {recursive: true})
+    const tmpDir = fs.mkdtempSync(path.join(profilesRoot, 'sabaki-e2e-'))
 
     // Pre-seed settings to disable animations, sounds, update checks, etc.
     const settings = {
@@ -37,20 +48,24 @@ const test = base.extend({
     const electronPath = require('electron')
     const appPath = path.resolve(__dirname, '..', '..')
 
-    // On Linux CI, the chrome-sandbox binary requires setuid root permissions
-    // which aren't available. Disable the sandbox in CI environments.
-    const args = [appPath, `--user-data-dir=${tmpDir}`]
-    if (process.env.CI) {
-      args.push('--no-sandbox')
-    }
+    // Source-based e2e always runs on a throwaway profile. Chromium's sandbox
+    // can fail to initialise in CI containers and in restricted desktop
+    // sessions (where Electron then exits before Playwright can attach), so
+    // the test instance runs without it everywhere.
+    const args = [appPath, `--user-data-dir=${tmpDir}`, '--no-sandbox']
 
     const app = await electron.launch({
       executablePath: electronPath,
       args,
-      env: {
-        ...process.env,
-        SABAKI_E2E: '1',
-      },
+      env: (() => {
+        // Some editors/agent shells export ELECTRON_RUN_AS_NODE=1. Electron
+        // would then start as plain Node and never open a window, which shows
+        // up as a bare "Process failed to launch!". The app under test must
+        // start as Electron regardless of the runner's environment.
+        const env = {...process.env, SABAKI_E2E: '1'}
+        delete env.ELECTRON_RUN_AS_NODE
+        return env
+      })(),
     })
 
     // Stub all dialog functions in the main process to prevent native OS

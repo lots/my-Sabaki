@@ -152,8 +152,8 @@ export class EnginePeerList extends Component {
       sabaki.openEnginesMenu({x: left, y: bottom})
     }
 
-    this.handleStartStopGameButtonClick = (evt) => {
-      sabaki.startStopEngineGame(sabaki.state.treePosition)
+    this.handleAiMatchButtonClick = (evt) => {
+      sabaki.openDrawer('aimatch')
     }
   }
 
@@ -164,6 +164,7 @@ export class EnginePeerList extends Component {
     whiteEngineSyncerId,
     analyzingEngineSyncerId,
     engineGameOngoing,
+    aiMatch,
   }) {
     return h(
       'div',
@@ -184,13 +185,30 @@ export class EnginePeerList extends Component {
 
         h(ToolBarButton, {
           icon: './node_modules/@primer/octicons/build/svg/zap-16.svg',
-          tooltip: !engineGameOngoing
-            ? t('Start Engine vs. Engine Game')
-            : t('Stop Engine vs. Engine Game'),
+          tooltip: t('AI vs. AI Match…'),
           checked: !!engineGameOngoing,
-          onClick: this.handleStartStopGameButtonClick,
+          onClick: this.handleAiMatchButtonClick,
         }),
       ),
+
+      aiMatch != null &&
+        aiMatch.active &&
+        h(
+          'div',
+          {
+            class: 'ai-match-peer-status',
+            onClick: this.handleAiMatchButtonClick,
+            title: t('Open the AI vs. AI match panel'),
+          },
+          h('span', {class: `ai-match-dot ${aiMatch.status}`}),
+          aiMatch.status === 'paused'
+            ? t('AI match paused')
+            : aiMatch.status === 'running'
+              ? t((p) => `AI match live — move ${p.number}`, {
+                  number: aiMatch.moveNumber,
+                })
+              : t('AI match stopping…'),
+        ),
 
       h(
         'ul',

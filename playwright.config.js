@@ -75,6 +75,11 @@ module.exports = defineConfig({
       dependencies: ['smoke'],
     },
     {
+      name: 'aimatch',
+      testMatch: /aimatch\.spec\.js/,
+      dependencies: ['smoke'],
+    },
+    {
       name: 'last-move-indicator',
       testMatch: /last-move-indicator\.spec\.js/,
       dependencies: ['smoke'],

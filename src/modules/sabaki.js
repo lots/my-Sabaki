@@ -3,7 +3,6 @@ import EventEmitter from 'events'
 import {basename, dirname, extname} from 'path'
 import {ipcRenderer} from 'electron'
 import {h} from 'preact'
-import {v4 as uuid} from 'uuid'
 
 import Board from '@sabaki/go-board'
 import deadstones from '@sabaki/deadstones'
@@ -12,6 +11,13 @@ import sgf from '@sabaki/sgf'
 
 import i18n from '../i18n.js'
 import EngineSyncer from './enginesyncer.js'
+import {
+  AI_MATCH_BOARD_SIZES,
+  AI_MATCH_DEFAULTS,
+  AI_MATCH_RULES,
+  AiMatchController,
+} from './aimatch.js'
+import AiMatchHost from './aimatchhost.js'
 import * as dialog from './dialog.js'
 import * as fileformats from './fileformats/index.js'
 import * as gametree from './gametree.js'
@@ -103,6 +109,23 @@ function rememberDirectory(filename) {
   setting.set('app.last_directory', directory)
 }
 
+function defaultAiMatchSetup() {
+  return {
+    boardSize: 9,
+    komi: 6.5,
+    rules: 'Chinese',
+    blackEnginePath: null,
+    whiteEnginePath: null,
+    blackEngineName: null,
+    whiteEngineName: null,
+    blackTimeSec: null,
+    whiteTimeSec: null,
+    blackMaxVisits: null,
+    whiteMaxVisits: null,
+    moveTimeoutSec: 60,
+  }
+}
+
 class Sabaki extends EventEmitter {
   constructor() {
     super()
@@ -175,6 +198,11 @@ class Sabaki extends EventEmitter {
       blackEngineSyncerId: null,
       whiteEngineSyncerId: null,
       engineGameOngoing: null,
+      aiMatch: null,
+      aiMatchSetup: {
+        ...defaultAiMatchSetup(),
+        ...(setting.get('aimatch.setup') || {}),
+      },
       analysisTreePosition: null,
       analysis: null,
 
@@ -264,6 +292,17 @@ class Sabaki extends EventEmitter {
     // different game becomes active so the next record's RU property decides
     // again (see resolveScoringMethod).
     this.scoringMethodOverride = null
+
+    // Dedicated AI-vs-AI match mode. The controller is pure logic (aimatch.js);
+    // the host is the thin adapter to engines, the game tree and the SGF
+    // (aimatchhost.js). The controller serialises every state change through
+    // `aiMatch` in this.state.
+    this._aiMatchInternalTreeChange = false
+    this.aiMatchHost = new AiMatchHost(this)
+    this.aiMatchController = new AiMatchController({driver: this.aiMatchHost})
+    this.state.aiMatch = this.aiMatchController.snapshot()
+    this.aiMatchController.on('change', () => this.syncAiMatchState())
+    this.aiMatchController.on('end', (snapshot) => this.handleAiMatchEnd(snapshot))
 
     // Bind state to settings
     window.sabaki.setting.onDidChange(({key, value}) => {
@@ -403,6 +442,7 @@ class Sabaki extends EventEmitter {
       'graph.grid_size': 'graphGridSize',
       'graph.node_size': 'graphNodeSize',
       'engines.list': 'engines',
+      'aimatch.setup': 'aiMatchSetup',
       'scoring.method': 'scoringMethod',
     }
 
@@ -423,6 +463,22 @@ class Sabaki extends EventEmitter {
   // User Interface
 
   setMode(mode) {
+    // A live AI match is played in its own mode; other modes would let the
+    // user make moves or edit the tree while the engines are still playing.
+    if (
+      this.aiMatchController != null &&
+      this.aiMatchController.isActive() &&
+      mode !== 'aimatch'
+    ) {
+      this.flashInfoOverlay(
+        i18n.t(
+          'sabaki.engine',
+          'The AI match is in progress. Pause and stop it before editing or navigating.',
+        ),
+      )
+      return
+    }
+
     if (this.state.mode === mode) return
 
     this.setState({estimateOverrides: {}})
@@ -586,6 +642,8 @@ class Sabaki extends EventEmitter {
   }
 
   checkoutHistory(historyPointer) {
+    if (this.aiMatchController.isActive()) return this._notifyAiMatchLocked()
+
     let entry = this.history[historyPointer]
     if (entry == null) return
 
@@ -660,6 +718,7 @@ class Sabaki extends EventEmitter {
     showInfo = false,
     suppressAskForSave = false,
   } = {}) {
+    if (this.aiMatchController.isActive()) return this._notifyAiMatchLocked()
     if (!suppressAskForSave && !(await this.askForSave())) return
 
     let [blackName, whiteName] = [
@@ -686,6 +745,7 @@ class Sabaki extends EventEmitter {
     filename = null,
     {suppressAskForSave = false, clearHistory = true} = {},
   ) {
+    if (this.aiMatchController.isActive()) return this._notifyAiMatchLocked()
     if (!suppressAskForSave && !(await this.askForSave())) return
 
     let t = i18n.context('sabaki.file')
@@ -753,6 +813,7 @@ class Sabaki extends EventEmitter {
   }
 
   async loadContent(content, extension, options = {}) {
+    if (this.aiMatchController.isActive()) return this._notifyAiMatchLocked()
     this.setBusy(true)
 
     let t = i18n.context('sabaki.file')
@@ -1057,6 +1118,13 @@ class Sabaki extends EventEmitter {
     vertex,
     {button = 0, ctrlKey = false, x = 0, y = 0, cellOffset = null} = {},
   ) {
+    // Board clicks are ignored during an AI match: the engines own the game.
+    if (
+      this.state.mode === 'aimatch' ||
+      (this.aiMatchController != null && this.aiMatchController.isActive())
+    )
+      return
+
     this.closeDrawer()
 
     let t = i18n.context('sabaki.play')
@@ -1311,6 +1379,7 @@ class Sabaki extends EventEmitter {
   }
 
   async makeMove(vertex, {player = null, generateEngineMove = false} = {}) {
+    if (this.aiMatchController.isActive()) return this._notifyAiMatchLocked()
     if (!['play', 'autoplay', 'guess'].includes(this.state.mode)) {
       this.closeDrawer()
       this.setMode('play')
@@ -1457,6 +1526,7 @@ class Sabaki extends EventEmitter {
   }
 
   useTool(tool, vertex, argument = null) {
+    if (this.aiMatchController.isActive()) return this._notifyAiMatchLocked()
     let {gameTrees, gameIndex, treePosition} = this.state
     let {currentPlayer} = this.inferredState
     let tree = gameTrees[gameIndex]
@@ -1758,6 +1828,16 @@ class Sabaki extends EventEmitter {
   // Navigation
 
   setCurrentTreePosition(tree, treePosition, {clearCache = false} = {}) {
+    // While a match is live the match controller is the only writer of the
+    // game tree. Host.commit() and Host.finishMatch() set the internal flag
+    // around their own synchronous updates.
+    if (
+      this.aiMatchController != null &&
+      this.aiMatchController.isActive() &&
+      !this._aiMatchInternalTreeChange
+    )
+      return this._notifyAiMatchLocked()
+
     if (clearCache) gametree.clearBoardCache()
 
     let navigated = treePosition !== this.state.treePosition
@@ -2223,10 +2303,23 @@ class Sabaki extends EventEmitter {
       (syncer) => syncerIds.includes(syncer.id),
     )
 
+    // Detaching an engine that is playing the live AI match stops the match
+    // first. Detaching any other engine must not disturb the match.
+    let activeIds = [
+      this.state.blackEngineSyncerId,
+      this.state.whiteEngineSyncerId,
+    ]
+    if (
+      this.aiMatchController.isActive() &&
+      detachEngineSyncers.some((syncer) => activeIds.includes(syncer.id))
+    ) {
+      await this.stopEngineGame()
+    }
+
     await Promise.all(
       detachEngineSyncers.map(async (syncer) => {
-        await this.stopEngineGame()
         await syncer.stop()
+        this.aiMatchHost.ownedSyncerIds.delete(syncer.id)
 
         let unset = (syncerId) => (syncerId === syncer.id ? null : syncerId)
 
@@ -2238,13 +2331,6 @@ class Sabaki extends EventEmitter {
           attachedEngineSyncers: state.attachedEngineSyncers.filter(
             (s) => s.id !== syncer.id,
           ),
-          engineGameOngoing:
-            state.engineGameOngoing &&
-            [state.blackEngineSyncerId, state.whiteEngineSyncerId].includes(
-              syncer.id,
-            )
-              ? false
-              : state.engineGameOngoing,
           blackEngineSyncerId: unset(state.blackEngineSyncerId),
           whiteEngineSyncerId: unset(state.whiteEngineSyncerId),
           analyzingEngineSyncerId: unset(state.analyzingEngineSyncerId),
@@ -2271,6 +2357,9 @@ class Sabaki extends EventEmitter {
   }
 
   async generateMove(syncerId, treePosition, {commit = () => true} = {}) {
+    // The AI match owns its engines while a match is live; a one-off
+    // "generate move" would collide with its genmove queue.
+    if (this.aiMatchController.isActive()) return
     let t = i18n.context('sabaki.engine')
     let sign = this.getPlayer(treePosition)
     let color = sign > 0 ? 'B' : 'W'
@@ -2389,87 +2478,300 @@ class Sabaki extends EventEmitter {
     }
   }
 
-  async startEngineGame(treePosition) {
-    let t = i18n.context('sabaki.engine')
-    let {engineGameOngoing, attachedEngineSyncers} = this.state
-    let engineCount = attachedEngineSyncers.length
-    if (engineGameOngoing != null) return
+  // AI vs. AI match ------------------------------------------------------
 
-    if (engineCount === 0) {
+  _notifyAiMatchLocked() {
+    this.flashInfoOverlay(
+      i18n.t(
+        'sabaki.engine',
+        'The AI match is in progress. Pause and stop it before editing or navigating.',
+      ),
+    )
+  }
+
+  syncAiMatchState() {
+    let snapshot = this.aiMatchController.snapshot()
+    let active = snapshot.active
+
+    this.setState({
+      aiMatch: snapshot,
+      engineGameOngoing: active ? `ai-match-${snapshot.sessionId}` : null,
+    })
+
+    return snapshot
+  }
+
+  handleAiMatchEnd(snapshot) {
+    if (this.state.mode === 'aimatch') this.setMode('play')
+
+    let summary =
+      snapshot.result != null
+        ? snapshot.result
+        : snapshot.endReason === 'stopped'
+          ? i18n.t('sabaki.engine', 'stopped')
+          : i18n.t('sabaki.engine', 'no result')
+
+    this.flashInfoOverlay(
+      i18n.t((p) => `AI match finished: ${p.result}`, {result: summary}),
+    )
+
+    if (this.state.openDrawer !== 'aimatch') this.openDrawer('aimatch')
+
+    if (snapshot.endReason === 'error') {
+      dialog.showMessageBox(
+        i18n.t(
+          (p) => `The AI match could not be completed: ${p.detail}`,
+          {detail: snapshot.detail || ''},
+        ),
+        'error',
+      )
+    }
+  }
+
+  getDefaultAiMatchSetup() {
+    return defaultAiMatchSetup()
+  }
+
+  getAiMatchSetup() {
+    return {...defaultAiMatchSetup(), ...(setting.get('aimatch.setup') || {})}
+  }
+
+  saveAiMatchSetup(setup = {}) {
+    let merged = {...this.getAiMatchSetup(), ...setup}
+    let clean = {}
+
+    for (let key of Object.keys(defaultAiMatchSetup()))
+      clean[key] = merged[key] === undefined ? null : merged[key]
+
+    setting.set('aimatch.setup', clean)
+    this.setState({aiMatchSetup: clean})
+
+    return clean
+  }
+
+  buildAiMatchOptionsFromSetup(setup) {
+    let engines = setting.get('engines.list') || []
+    let findEngine = (path, name) => {
+      if (path == null) return null
+
+      return (
+        engines.find(
+          (engine) =>
+            engine.path === path && (name == null || engine.name === name),
+        ) ||
+        engines.find((engine) => engine.path === path) ||
+        null
+      )
+    }
+    let blackDef = findEngine(setup.blackEnginePath, setup.blackEngineName)
+    let whiteDef = findEngine(setup.whiteEnginePath, setup.whiteEngineName)
+
+    if (blackDef == null || whiteDef == null) {
+      let error = new Error(
+        i18n.t(
+          'sabaki.engine',
+          'Choose a Black engine and a White engine first. If the list is empty, add engines under Preferences → Engines.',
+        ),
+      )
+      error.code = 'AI_MATCH_NO_ENGINE'
+      throw error
+    }
+
+    let toMs = (seconds, fallback) => {
+      let value = Number(seconds)
+      return Number.isFinite(value) && value >= 0
+        ? Math.round(value * 1000)
+        : fallback
+    }
+    let optional = (value) =>
+      value == null || value === '' ? null : value
+
+    return {
+      boardSize: setup.boardSize,
+      komi: setup.komi,
+      rules: setup.rules,
+      moveTimeoutMs: toMs(setup.moveTimeoutSec, AI_MATCH_DEFAULTS.moveTimeoutMs),
+      abortGraceMs: 1500,
+      maxRetries: 1,
+      black: {
+        engineName: blackDef.name || 'Black engine',
+        timeSec: optional(setup.blackTimeSec),
+        maxVisits: optional(setup.blackMaxVisits),
+        engine: {kind: 'configured', config: blackDef},
+      },
+      white: {
+        engineName: whiteDef.name || 'White engine',
+        timeSec: optional(setup.whiteTimeSec),
+        maxVisits: optional(setup.whiteMaxVisits),
+        engine: {kind: 'configured', config: whiteDef},
+      },
+    }
+  }
+
+  async startAiMatchFromSetup(setup = null) {
+    if (this.aiMatchController.isActive()) return
+
+    let saved = this.saveAiMatchSetup(
+      setup == null ? this.getAiMatchSetup() : setup,
+    )
+    let options
+
+    try {
+      options = this.buildAiMatchOptionsFromSetup(saved)
+    } catch (error) {
+      await dialog.showMessageBox(error.message, 'info')
+      return
+    }
+
+    if (!(await this.askForSave())) return
+
+    return await this.startAiMatch(options, {dedicated: true})
+  }
+
+  async startAiMatch(options, context = {}) {
+    if (this.aiMatchController.isActive()) return
+
+    try {
+      return await this.aiMatchController.start(options, context)
+    } catch (error) {
+      await dialog.showMessageBox(error.message || String(error), 'error')
+      return null
+    }
+  }
+
+  pauseAiMatch() {
+    return this.aiMatchController.pause()
+  }
+
+  resumeAiMatch() {
+    return this.aiMatchController.resume()
+  }
+
+  async stopAiMatch() {
+    return await this.aiMatchController.stop()
+  }
+
+  resetAiMatch() {
+    if (this.aiMatchController.isActive()) return false
+    this.aiMatchController.reset()
+    this.syncAiMatchState()
+    return true
+  }
+
+  // Starts an engine-vs-engine game from the current position using the
+  // engines already assigned to Black and White. Kept for the existing F5 /
+  // scripted workflow; the full setup UI goes through startAiMatchFromSetup().
+  // Both paths run on the same match controller.
+  async startEngineGame(treePosition = null) {
+    let t = i18n.context('sabaki.engine')
+
+    if (this.aiMatchController.isActive()) return
+
+    let attachedEngineSyncers = this.state.attachedEngineSyncers
+
+    if (attachedEngineSyncers.length === 0) {
       await dialog.showMessageBox(
         t('Please attach one or more engines first.'),
         'info',
       )
-
       return
-    } else {
-      this.setState((state) => ({
-        blackEngineSyncerId:
-          state.blackEngineSyncerId == null
-            ? state.attachedEngineSyncers[0].id
-            : state.blackEngineSyncerId,
-        whiteEngineSyncerId:
-          state.whiteEngineSyncerId == null
-            ? state.attachedEngineSyncers[1 % engineCount].id
-            : state.whiteEngineSyncerId,
-      }))
     }
 
-    let gameId = uuid()
-    this.setState({engineGameOngoing: gameId})
+    this.setState((state) => ({
+      blackEngineSyncerId:
+        state.blackEngineSyncerId == null
+          ? state.attachedEngineSyncers[0].id
+          : state.blackEngineSyncerId,
+      whiteEngineSyncerId:
+        state.whiteEngineSyncerId == null
+          ? state.attachedEngineSyncers[
+              state.attachedEngineSyncers.length === 1 ? 0 : 1
+            ].id
+          : state.whiteEngineSyncerId,
+    }))
 
-    let consecutivePasses = 0
+    let black = this.state.attachedEngineSyncers.find(
+      (syncer) => syncer.id === this.state.blackEngineSyncerId,
+    )
+    let white = this.state.attachedEngineSyncers.find(
+      (syncer) => syncer.id === this.state.whiteEngineSyncerId,
+    )
 
-    while (this.state.engineGameOngoing === gameId) {
-      let syncerId =
-        this.getPlayer(treePosition) > 0
-          ? this.state.blackEngineSyncerId
-          : this.state.whiteEngineSyncerId
-
-      let move = await this.generateMove(syncerId, treePosition, {
-        commit: () => this.state.engineGameOngoing,
-      })
-
-      if (move == null || move.resign) {
-        break
-      }
-
-      if (move.pass) {
-        consecutivePasses++
-      } else {
-        consecutivePasses = 0
-      }
-
-      if (consecutivePasses >= 2) {
-        break
-      }
-
-      treePosition = move.treePosition
+    if (black == null || white == null) {
+      await dialog.showMessageBox(
+        t('Please assign an engine to each player first.'),
+        'info',
+      )
+      return
     }
 
-    this.stopEngineGame(gameId)
+    if (treePosition == null) treePosition = this.state.treePosition
+
+    let tree = this.inferredState.gameTree
+    if (tree == null || tree.get(treePosition) == null) return
+
+    let size = Number(gametree.getRootProperty(tree, 'SZ', 19))
+
+    if (!AI_MATCH_BOARD_SIZES.includes(size)) {
+      await dialog.showMessageBox(
+        t(
+          (p) =>
+            `Engine-vs-engine games are supported on 9×9, 13×13 and 19×19 boards (this game is ${p.size}×${p.size}).`,
+          {size: gametree.getRootProperty(tree, 'SZ', '?')},
+        ),
+        'info',
+      )
+      return
+    }
+
+    let komi = Number(
+      gametree.getRootProperty(tree, 'KM', setting.get('game.default_komi')),
+    )
+    if (!Number.isFinite(komi)) komi = 0
+
+    let rootRules = gametree.getRootProperty(tree, 'RU', '')
+    let rules =
+      AI_MATCH_RULES.find((rule) =>
+        String(rootRules).toLowerCase().includes(rule.toLowerCase()),
+      ) || AI_MATCH_DEFAULTS.rules
+
+    let options = {
+      boardSize: size,
+      komi,
+      rules,
+      moveTimeoutMs: AI_MATCH_DEFAULTS.moveTimeoutMs,
+      abortGraceMs: 1500,
+      maxRetries: 1,
+      black: {
+        engineName: black.engine.name || 'Black engine',
+        timeSec: null,
+        maxVisits: null,
+        engine: {kind: 'syncer', id: black.id},
+      },
+      white: {
+        engineName: white.engine.name || 'White engine',
+        timeSec: null,
+        maxVisits: null,
+        engine: {kind: 'syncer', id: white.id},
+      },
+    }
+
+    return await this.startAiMatch(options, {legacyPosition: treePosition})
   }
 
   async stopEngineGame(gameId = null) {
-    if (this.state.engineGameOngoing == null) return
-
-    this.setState((state) => ({
-      engineGameOngoing:
-        gameId == null || state.engineGameOngoing === gameId
-          ? null
-          : state.engineGameOngoing,
-    }))
-
-    let syncer = this.inferredState.analyzingEngineSyncer
-    if (syncer == null) return
+    if (!this.aiMatchController.isActive()) return
+    await this.aiMatchController.stop()
   }
 
-  async startStopEngineGame(treePosition) {
-    if (this.state.engineGameOngoing != null) {
-      this.stopEngineGame()
-    } else {
-      this.startEngineGame(treePosition)
+  async startStopEngineGame(treePosition = null) {
+    if (this.aiMatchController.isActive()) {
+      return await this.stopAiMatch()
     }
+
+    // The old one-click toggle is now the entry point to the match panel,
+    // where engines, board size, komi and rules can be chosen.
+    this.openDrawer('aimatch')
   }
 
   async analyzeMove(treePosition) {
@@ -2498,6 +2800,7 @@ class Sabaki extends EventEmitter {
 
   async startAnalysis(syncerId) {
     if (this.state.analyzingEngineSyncerId === syncerId) return
+    if (this.aiMatchController.isActive()) return this._notifyAiMatchLocked()
 
     let t = i18n.context('sabaki.engine')
     let syncer = this.state.attachedEngineSyncers.find(
@@ -2622,6 +2925,7 @@ class Sabaki extends EventEmitter {
   }
 
   setGameInfo(data) {
+    if (this.aiMatchController.isActive()) return this._notifyAiMatchLocked()
     let newTree = gametree.setGameInfo(this.inferredState.gameTree, data)
 
     if (data.size) {
@@ -2655,6 +2959,7 @@ class Sabaki extends EventEmitter {
   }
 
   setPlayer(treePosition, sign) {
+    if (this.aiMatchController.isActive()) return this._notifyAiMatchLocked()
     let newTree = this.inferredState.gameTree.mutate((draft) => {
       let node = draft.get(treePosition)
       let intendedSign =
@@ -2703,6 +3008,7 @@ class Sabaki extends EventEmitter {
   }
 
   setComment(treePosition, data) {
+    if (this.aiMatchController.isActive()) return this._notifyAiMatchLocked()
     let newTree = this.inferredState.gameTree.mutate((draft) => {
       for (let [key, prop] of [
         ['title', 'N'],
@@ -2788,6 +3094,7 @@ class Sabaki extends EventEmitter {
   }
 
   pasteVariation(treePosition) {
+    if (this.aiMatchController.isActive()) return this._notifyAiMatchLocked()
     if (this.copyVariationData == null) return
 
     this.closeDrawer()
@@ -2816,6 +3123,7 @@ class Sabaki extends EventEmitter {
   }
 
   flattenVariation(treePosition) {
+    if (this.aiMatchController.isActive()) return this._notifyAiMatchLocked()
     this.closeDrawer()
     this.setMode('play')
 
@@ -2861,6 +3169,7 @@ class Sabaki extends EventEmitter {
   }
 
   makeMainVariation(treePosition) {
+    if (this.aiMatchController.isActive()) return this._notifyAiMatchLocked()
     this.closeDrawer()
     this.setMode('play')
 
@@ -2884,6 +3193,7 @@ class Sabaki extends EventEmitter {
   }
 
   shiftVariation(treePosition, step) {
+    if (this.aiMatchController.isActive()) return this._notifyAiMatchLocked()
     this.closeDrawer()
     this.setMode('play')
 
@@ -2909,6 +3219,7 @@ class Sabaki extends EventEmitter {
   }
 
   async removeNode(treePosition, {suppressConfirmation = false} = {}) {
+    if (this.aiMatchController.isActive()) return this._notifyAiMatchLocked()
     let t = i18n.context('sabaki.node')
     let {gameTree: tree} = this.inferredState
     let node = tree.get(treePosition)
@@ -2965,6 +3276,7 @@ class Sabaki extends EventEmitter {
     treePosition,
     {suppressConfirmation = false} = {},
   ) {
+    if (this.aiMatchController.isActive()) return this._notifyAiMatchLocked()
     let t = i18n.context('sabaki.node')
 
     if (

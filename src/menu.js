@@ -557,12 +557,12 @@ exports.get = function (props = {}) {
           },
         },
         {
-          label: !engineGameOngoing
-            ? i18n.t('menu.engines', 'Start Engine vs. Engine &Game')
-            : i18n.t('menu.engines', 'Stop Engine vs. Engine &Game'),
+          label: engineGameOngoing
+            ? i18n.t('menu.engines', 'AI vs. AI &Match… (live)')
+            : i18n.t('menu.engines', 'AI vs. AI &Match…'),
           accelerator: 'F5',
           click: () => {
-            sabaki.startStopEngineGame(sabaki.state.treePosition)
+            sabaki.openDrawer('aimatch')
           },
         },
         {

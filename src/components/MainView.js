@@ -7,6 +7,7 @@ import GuessBar from './bars/GuessBar.js'
 import AutoplayBar from './bars/AutoplayBar.js'
 import ScoringBar from './bars/ScoringBar.js'
 import FindBar from './bars/FindBar.js'
+import AiMatchBar from './bars/AiMatchBar.js'
 
 import sabaki from '../modules/sabaki.js'
 import * as gametree from '../modules/gametree.js'
@@ -90,6 +91,7 @@ export default class MainView extends Component {
 
       deadStones,
       scoringMethod,
+      aiMatch,
       scoreBoard,
       playVariation,
       analysis,
@@ -253,6 +255,11 @@ export default class MainView extends Component {
           mode,
           findText,
           onButtonClick: this.handleFindButtonClick,
+        }),
+
+        h(AiMatchBar, {
+          mode,
+          aiMatch,
         }),
       ),
     )

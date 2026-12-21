@@ -71,6 +71,10 @@ export default class EngineSyncer extends EventEmitter {
     this.controller.on('started', () => {
       this.treePosition = null
       this.analysis = null
+      // Forget the previous process's command list; it is fetched again
+      // below. Restarting an engine (AI match timeout recovery) relies on
+      // this to know when the fresh process is ready.
+      this.commands = []
 
       Promise.all([
         this.controller.sendCommand({name: 'name'}),
